@@ -1,18 +1,17 @@
 // ============================================================
 // Google Calendar API Integration
-// Fetches events; parsing lives in event-parser.ts.
+// Fetches events from /api/events (which reads Google on the server, see
+// google-server.ts); parsing lives in event-parser.ts and runs here in the
+// browser so times show in the visitor's time zone.
 // ============================================================
 
 import { parseGoogleEvent, type CalendarEvent, type GoogleCalendarEvent } from "./event-parser.ts";
 
 export type { CalendarEvent, EventType } from "./event-parser.ts";
 
-interface GoogleCalendarResponse {
+interface EventsRouteResponse {
   items: GoogleCalendarEvent[];
-  error?: {
-    code: number;
-    message: string;
-  };
+  error: string | null;
 }
 
 // ------------------------------------------------------------
@@ -65,69 +64,13 @@ async function fetchGoogleEvents(): Promise<{
   events: CalendarEvent[];
   error: string | null;
 }> {
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_CALENDAR_API_KEY;
-  const calendarId = process.env.NEXT_PUBLIC_GOOGLE_CALENDAR_ID;
-
-  if (!apiKey || !calendarId) {
-    console.error("Missing Google Calendar API key or Calendar ID");
-    return {
-      events: [],
-      error: "Calendar configuration missing. Please check environment variables.",
-    };
-  }
-
-  // Fetch events from now onwards (or past month for testing)
-  // From the start of the school year (August 1), so the Past tab on the
-  // events page covers the whole year.
-  const now = new Date();
-  const schoolYearStart = now.getMonth() >= 7 ? now.getFullYear() : now.getFullYear() - 1;
-  const timeMin = new Date(schoolYearStart, 7, 1);
-
-  const timeMax = new Date();
-  timeMax.setMonth(timeMax.getMonth() + 6); // Show events up to 6 months ahead
-
-  const params = new URLSearchParams({
-    key: apiKey,
-    timeMin: timeMin.toISOString(),
-    timeMax: timeMax.toISOString(),
-    singleEvents: "true",
-    orderBy: "startTime",
-    maxResults: "100",
-  });
-
-  const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events?${params}`;
-
   try {
-    const response = await fetch(url, {
-      next: { revalidate: 300 }, // Cache for 5 minutes
-    });
-
-    if (!response.ok) {
-      const errorData = await response.json();
-      console.error("Google Calendar API error:", errorData);
-      return {
-        events: [],
-        error: `API Error: ${errorData.error?.message || response.statusText}`,
-      };
-    }
-
-    const data: GoogleCalendarResponse = await response.json();
-
-    if (data.error) {
-      return {
-        events: [],
-        error: data.error.message,
-      };
-    }
-
-    const events = (data.items || []).map(parseGoogleEvent);
-
-    return { events, error: null };
+    const response = await fetch("/api/events");
+    const data = (await response.json()) as EventsRouteResponse;
+    if (data.error) return { events: [], error: data.error };
+    return { events: data.items.map(parseGoogleEvent), error: null };
   } catch (err) {
     console.error("Failed to fetch calendar events:", err);
-    return {
-      events: [],
-      error: "Failed to connect to Google Calendar. Please try again later.",
-    };
+    return { events: [], error: "Failed to connect to Google Calendar. Please try again later." };
   }
 }
