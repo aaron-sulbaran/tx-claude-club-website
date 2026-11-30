@@ -28,17 +28,17 @@ We took inspiration from [Cambridge's awesome site](https://cambridge-ai-build-c
 
 ## How the API Integrations Work
 
-The site uses two Google API integrations that let non-technical club members manage content without ever touching code. Both use the same Google API key and follow the same pattern: fetch data, cache it for 5 minutes, parse it into typed interfaces, and display it.
+The site uses two Google API integrations that let non-technical club members manage content without ever touching code. Both use the same Google API key and follow the same pattern: the server fetches from Google through a route handler (`/api/events`, `/api/slides`, built on `frontend/app/lib/google-server.ts`), caches the result for 5 minutes, and the page parses it into typed interfaces and displays it. Visitors never call Google directly, so the API key stays off the browser and Google sees about one request per endpoint every 5 minutes however busy the site gets. That keeps the club's Cloud project well under the Google Workspace API Standard tier quotas.
 
 ### Google Calendar → Events Page (`/events`)
 
 **How it works:**
 - The Events page (`frontend/app/events/page.tsx`) calls `fetchCalendarEvents()` from `frontend/app/lib/calendar.ts` on page load.
-- That function hits the [Google Calendar API v3](https://developers.google.com/calendar/api/v3/reference/events/list), fetching events from the past month through 6 months ahead.
+- That function calls `/api/events`, which hits the [Google Calendar API v3](https://developers.google.com/calendar/api/v3/reference/events/list) on the server, fetching events from August 1 of the current school year through 6 months ahead.
 - Each event is parsed into a typed `CalendarEvent` object with fields like `title`, `date`, `startTime`, `location`, `type`, and `description`.
 - **Event type detection** works two ways: first by scanning the event title and description for keywords (e.g., "hackathon", "workshop", "social"), then falling back to Google Calendar color IDs. This means officers just name events naturally and the site categorizes them automatically.
 - **Flagship/featured events** are detected by keywords like "flagship", "hackathon", or star emojis in the title or description.
-- Results are cached for 5 minutes via Next.js `revalidate`, so the calendar stays current without hammering the API.
+- Results are cached for 5 minutes on the server and at the CDN (`/api/events`), so the calendar stays current without hammering the API. Times are formatted in the browser, in the visitor's time zone.
 
 **What club members do:** Just create events in the linked Google Calendar like normal. The website picks them up automatically.
 
@@ -46,7 +46,7 @@ The site uses two Google API integrations that let non-technical club members ma
 
 **How it works:**
 - The Slides page (`frontend/app/slides/page.tsx`) calls `fetchSlides()` from `frontend/app/lib/slides.ts` on page load.
-- That function hits the [Google Sheets API v4](https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets.values/get), reading rows from `Sheet1` starting at row 2 (skipping the header).
+- That function calls `/api/slides`, which hits the [Google Sheets API v4](https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets.values/get), reading rows from `Sheet1` starting at row 2 (skipping the header).
 - The Google Sheet has 5 columns: **Title | Date | Link | Description | Topic**.
 - Each row is parsed into a typed `SlideEntry` object. Rows missing a title, date, or link are silently skipped.
 - If a slide link points to Google Slides, the site automatically generates a thumbnail preview by using Google's built-in PNG export URL.
@@ -80,9 +80,9 @@ cp .env.example .env
 Add your credentials to the `.env` file:
 
 ```env
-NEXT_PUBLIC_GOOGLE_CALENDAR_API_KEY=your_api_key_here
-NEXT_PUBLIC_GOOGLE_CALENDAR_ID=your_calendar_id_here
-NEXT_PUBLIC_SLIDES_SHEET_ID=your_sheet_id_here
+GOOGLE_API_KEY=your_api_key_here
+GOOGLE_CALENDAR_ID=your_calendar_id_here
+SLIDES_SHEET_ID=your_sheet_id_here
 ```
 
 ```bash
@@ -92,7 +92,7 @@ npm run dev
 
 ### Getting Your API Credentials
 
-1. **Google API Key**: Go to the [Google Cloud Console](https://console.cloud.google.com/), create a project, enable the **Google Calendar API** and **Google Sheets API**, then create an API key under Credentials. Restrict it to those two APIs for security.
+1. **Google API Key**: Go to the [Google Cloud Console](https://console.cloud.google.com/), create a project, enable the **Google Calendar API** and **Google Sheets API**, then create an API key under Credentials. Restrict it to those two APIs for security. Keep it in a server-only variable (no `NEXT_PUBLIC_` prefix) so it never ships to the browser. The older `NEXT_PUBLIC_` names still work as a fallback.
 2. **Google Calendar ID**: In Google Calendar settings, find "Integrate calendar" and copy the Calendar ID (looks like `abc123@group.calendar.google.com`). Make sure the calendar is set to **public**.
 3. **Google Sheets ID**: Create a Google Sheet, copy the ID from the URL (`https://docs.google.com/spreadsheets/d/THIS_PART/edit`), and set sharing to **"Anyone with the link can view"**.
 
