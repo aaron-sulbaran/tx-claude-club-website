@@ -17,12 +17,11 @@ export interface SlideEntry {
   topics: string[];
 }
 
-interface GoogleSheetsResponse {
-  values?: string[][];
-  error?: {
-    code: number;
-    message: string;
-  };
+// Rows come from /api/slides, which reads the sheet on the server (see
+// google-server.ts) and caches it, so the API key never reaches the browser.
+interface SlidesRouteResponse {
+  rows: string[][];
+  error: string | null;
 }
 
 function extractPresentationId(url: string): string | null {
@@ -66,45 +65,12 @@ export async function fetchSlides(): Promise<{
   slides: SlideEntry[];
   error: string | null;
 }> {
-  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_CALENDAR_API_KEY;
-  const sheetId = process.env.NEXT_PUBLIC_SLIDES_SHEET_ID;
-
-  if (!apiKey || !sheetId) {
-    console.error("Missing Google API key or Slides Sheet ID");
-    return {
-      slides: [],
-      error: "Slides configuration missing. Please check environment variables.",
-    };
-  }
-
-  // Fetch rows from Sheet1, skipping the header row (A2:F)
-  const range = encodeURIComponent("Sheet1!A2:F");
-  const url = `https://sheets.googleapis.com/v4/spreadsheets/${sheetId}/values/${range}?key=${apiKey}`;
-
   try {
-    const response = await fetch(url, {
-      next: { revalidate: 300 }, // Cache for 5 minutes
-    });
+    const response = await fetch("/api/slides");
+    const data = (await response.json()) as SlidesRouteResponse;
+    if (data.error) return { slides: [], error: data.error };
 
-    if (!response.ok) {
-      const errorData = await response.json();
-      console.error("Google Sheets API error:", errorData);
-      return {
-        slides: [],
-        error: `API Error: ${errorData.error?.message || response.statusText}`,
-      };
-    }
-
-    const data: GoogleSheetsResponse = await response.json();
-
-    if (data.error) {
-      return {
-        slides: [],
-        error: data.error.message,
-      };
-    }
-
-    const slides = (data.values || [])
+    const slides = data.rows
       .map((row, i) => parseRow(row, i))
       .filter((entry): entry is SlideEntry => entry !== null)
       .sort((a, b) => b.date.getTime() - a.date.getTime()); // Newest first
@@ -112,9 +78,6 @@ export async function fetchSlides(): Promise<{
     return { slides, error: null };
   } catch (err) {
     console.error("Failed to fetch slides:", err);
-    return {
-      slides: [],
-      error: "Failed to load slides. Please try again later.",
-    };
+    return { slides: [], error: "Failed to load slides. Please try again later." };
   }
 }
